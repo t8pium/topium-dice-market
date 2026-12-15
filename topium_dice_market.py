@@ -911,25 +911,24 @@ class TopiumDiceMarket:
         lower_3 = []
 
         cumulative_volume = 0.0
-        cumulative_price_volume = 0.0
-        cumulative_price2_volume = 0.0
+        current_vwap = 0.0
+        weighted_m2 = 0.0
 
         for candle in candles:
             typical_price = (candle.high + candle.low + candle.close) / 3.0
             volume = float(getattr(candle, "volume", 1))
 
-            cumulative_volume += volume
-            cumulative_price_volume += typical_price * volume
-            cumulative_price2_volume += (typical_price ** 2) * volume
-
-            if cumulative_volume <= 0:
+            # Weighted Welford update avoids cancellation at large price offsets.
+            if volume > 0:
+                cumulative_volume += volume
+                delta = typical_price - current_vwap
+                current_vwap += delta * (volume / cumulative_volume)
+                weighted_m2 += volume * delta * (typical_price - current_vwap)
+            if cumulative_volume == 0:
                 current_vwap = typical_price
                 std_dev = 0.0
             else:
-                current_vwap = cumulative_price_volume / cumulative_volume
-                mean_square = cumulative_price2_volume / cumulative_volume
-                variance = max(0.0, mean_square - current_vwap ** 2)
-                std_dev = variance ** 0.5
+                std_dev = max(0.0, weighted_m2 / cumulative_volume) ** 0.5
 
             vwap.append(current_vwap)
             upper_1.append(current_vwap + std_dev)
@@ -1140,15 +1139,12 @@ class TopiumDiceMarket:
     def trim_candles(self):
         limit = 5000
         if len(self.candles) > limit:
-            removed = len(self.candles) - limit
+            # Retain absolute simulation minutes so older bars never change buckets.
+            width = TIMEFRAMES.get(self.timeframe.get(), 1)
+            first_bucket = self.candles[0].index // width
             self.candles = self.candles[-limit:]
-            self.view_start = max(0, self.view_start - removed)
-
-            # Re-index retained candles so timeframe buckets stay stable.
-            for i, candle in enumerate(self.candles):
-                candle.index = i
-                candle.timestamp = self.start_time + timedelta(minutes=i)
-            self.next_index = len(self.candles)
+            dropped_buckets = self.candles[0].index // width - first_bucket
+            self.view_start = max(0, self.view_start - dropped_buckets)
 
     def step_once(self):
         was_following = self.auto_follow

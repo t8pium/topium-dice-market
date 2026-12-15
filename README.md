@@ -59,6 +59,14 @@ The app always generates raw `1m` candles first. Higher timeframes are built fro
 
 This keeps the engine simple while allowing the chart to behave like a basic multi-timeframe terminal.
 
+## Chart calculations and checks
+
+Buckets start at simulation minute zero. A month is 30 days. The first and last buckets can be partial because the simulator retains up to 5,000 one-minute candles.
+
+The VWAP line weights each displayed timeframe's typical price (high + low + close) / 3 by its simulated volume. The bands use the volume-weighted population standard deviation. Both accumulate from the first retained bucket, including bars outside the visible window. Panning alone leaves them unchanged. Old bars dropping out or changing timeframe can move them.
+
+Run `python -m unittest -v` after installing the requirements. Tests seed the generator and freeze the start time without changing interactive randomness. These synthetic paths provide no evidence of trading performance.
+
 ## Requirements
 
 - Python 3.10+
